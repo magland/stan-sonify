@@ -8,6 +8,7 @@ interface Props {
   onChange: (value: string) => void
   language: Extension
   minHeight?: string
+  maxHeight?: string  // beyond this the editor scrolls (large models and data sets)
 }
 
 const theme = EditorView.theme({
@@ -22,17 +23,17 @@ const theme = EditorView.theme({
 
 // A CodeMirror editor. External changes to `value` (e.g. choosing an example) replace the
 // document; edits in the editor are reported through onChange.
-export default function CodeEditor({ value, onChange, language, minHeight = '120px' }: Props) {
+export default function CodeEditor({ value, onChange, language, minHeight = '120px', maxHeight = 'none' }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   useEffect(() => { onChangeRef.current = onChange }, [onChange])
   // The editor is created once from the initial props; later `value` changes are applied
   // by the effect below.
-  const initial = useRef({ value, language, minHeight })
+  const initial = useRef({ value, language, minHeight, maxHeight })
 
   useEffect(() => {
-    const { value: doc, language: lang, minHeight: minH } = initial.current
+    const { value: doc, language: lang, minHeight: minH, maxHeight: maxH } = initial.current
     const v = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -41,7 +42,7 @@ export default function CodeEditor({ value, onChange, language, minHeight = '120
           basicSetup,
           lang,
           theme,
-          EditorView.theme({ '.cm-content, .cm-gutter': { minHeight: minH } }),
+          EditorView.theme({ '.cm-content, .cm-gutter': { minHeight: minH }, '&': { maxHeight: maxH }, '.cm-scroller': { overflow: 'auto' } }),
           EditorView.updateListener.of((u) => { if (u.docChanged) onChangeRef.current(u.state.doc.toString()) }),
         ],
       }),

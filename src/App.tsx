@@ -75,10 +75,14 @@ export default function App() {
 
   // Listen settings to start from: the example's channels and scatter axes, and for the
   // first run, anything the deep link sets.
-  const runExample = lastRun && EXAMPLES.find((e) => e.id === lastRun.example)
-  const exampleListen: ListenLink = { channels: runExample?.channels, x: runExample?.scatter?.[0], y: runExample?.scatter?.[1] }
-  const definedOnly = (o: ListenLink) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined))
-  const initialListen = state.runId === 1 ? { ...exampleListen, ...definedOnly(link.listen) } : exampleListen
+  // (Memoized, like the panels' other props, so typing in the editors does not re-render them.)
+  const runExampleId = lastRun?.example
+  const initialListen = useMemo(() => {
+    const e = EXAMPLES.find((x) => x.id === runExampleId)
+    const fromExample: ListenLink = { channels: e?.channels, x: e?.scatter?.[0], y: e?.scatter?.[1] }
+    const definedOnly = (o: ListenLink) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined))
+    return state.runId === 1 ? { ...fromExample, ...definedOnly(link.listen) } : fromExample
+  }, [runExampleId, state.runId, link])
 
   return (
     <div className="app">
@@ -99,10 +103,10 @@ export default function App() {
             </label>
           </div>
           <p className="description">{example.description}</p>
-          <CodeEditor value={code} onChange={setCode} language={stanLanguage} minHeight="260px" />
+          <CodeEditor value={code} onChange={setCode} language={stanLanguage} minHeight="260px" maxHeight="520px" />
           <h3>Data <span className="hint">(JSON)</span></h3>
           {dataReady || !example.dataUrl
-            ? <CodeEditor value={dataText} onChange={setDataText} language={jsonLanguage} minHeight="40px" />
+            ? <CodeEditor value={dataText} onChange={setDataText} language={jsonLanguage} minHeight="40px" maxHeight="240px" />
             : <p className={dataLoadError ? 'error' : 'status'}>{dataLoadError ?? 'Loading data…'}</p>}
           {dataError && <p className="error">Data is not valid JSON: {dataError}</p>}
         </section>

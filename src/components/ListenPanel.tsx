@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { Draws } from '../sampler/useSampler'
 import { displayedIndices } from '../stats/summary'
 import { computePCA } from '../stats/pca'
@@ -38,7 +38,9 @@ interface Props {
 
 // The parent remounts this panel (via `key`) for each new set of draws, so its state
 // starts fresh for every run (from `initial` where given, else defaults).
-export default function ListenPanel({ result, run, initial }: Props) {
+export default memo(ListenPanel)
+
+function ListenPanel({ result, run, initial }: Props) {
   const quantities = useMemo(() => displayedIndices(result.paramNames), [result])
   const baseScales = useMemo(() => result.draws.map((x) => robustScale(x)), [result])
 
@@ -54,7 +56,6 @@ export default function ListenPanel({ result, run, initial }: Props) {
   const names = useMemo(() => (pca ? [...result.paramNames, ...pca.names] : result.paramNames), [pca, result])
   const draws = useMemo(() => (pca ? [...result.draws, ...pca.scores] : result.draws), [pca, result])
   const scales = useMemo(() => (pca ? [...baseScales, ...pca.scores.map((x) => robustScale(x))] : baseScales), [pca, baseScales])
-  const pcIndices = pca ? pca.names.map((_, c) => firstPC + c) : []
 
   // Starting settings: from the deep link where it names something that exists here.
   // Default channels: the first displayed quantities (lp__ first), repeating if there are
@@ -223,7 +224,11 @@ export default function ListenPanel({ result, run, initial }: Props) {
     }
   }
 
-  const setChannel = (k: number, q: number) => setDims((d) => d.map((x, i) => (i === k ? q : x)))
+  // One handler per channel, stable across renders, so the (memoized) quantity dropdowns
+  // are not re-rendered on every animation frame during playback; with thousands of
+  // quantities that made playback stutter.
+  const channelSetters = useMemo(() => [...Array(NUM_CHANNELS).keys()].map((k) =>
+    (q: number) => setDims((d) => d.map((x, i) => (i === k ? q : x)))), [])
   const toggle = (k: number) => setMuted((m) => m.map((x, i) => (i === k ? !x : x)))
   const solo = (k: number) => setMuted(new Array(NUM_CHANNELS).fill(true).map((_, i) => i !== k))
 
@@ -233,10 +238,10 @@ export default function ListenPanel({ result, run, initial }: Props) {
     ? (playing ? 'Starting…' : 'Stopped')
     : `Chain ${Math.floor(pos / result.drawsPerChain) + 1} · draw ${fmtInt((pos % result.drawsPerChain) + 1)} of ${fmtInt(result.drawsPerChain)}`
 
-  const quantityOptions = [
+  const quantityOptions = useMemo(() => [
     ...quantities.map((q) => ({ value: q, label: result.paramNames[q] })),
-    ...pcIndices.map((q, c) => ({ value: q, label: `${names[q]} (${Math.round(100 * pca!.explained[c])}%)` })),
-  ]
+    ...(pca ? pca.names.map((name, c) => ({ value: firstPC + c, label: `${name} (${Math.round(100 * pca.explained[c])}%)` })) : []),
+  ], [quantities, result, pca, firstPC])
   // Turning PCA on shows PC1 against PC2; turning it off returns anything that used a
   // component to its default.
   const togglePCA = (on: boolean) => {
@@ -310,7 +315,7 @@ export default function ListenPanel({ result, run, initial }: Props) {
               {[...Array(NUM_CHANNELS).keys()].reverse().map((k) => (
                 <tr key={k} className={muted[k] ? 'muted' : ''}>
                   <td className="band">{BASE_HZ * 2 ** k}–{BASE_HZ * 2 ** (k + 1)}</td>
-                  <td><Choice value={dims[k]} options={quantityOptions} onChange={(q) => setChannel(k, q)} /></td>
+                  <td><Choice value={dims[k]} options={quantityOptions} onChange={channelSetters[k]} /></td>
                   <td><input type="checkbox" checked={!muted[k]} onChange={() => toggle(k)} /></td>
                   <td><button className="small" onClick={() => solo(k)}>Solo</button></td>
                   <td className="z">{pos === null ? '' : zScore(draws[dims[k]][pos], scales[dims[k]]).toFixed(2)}</td>
