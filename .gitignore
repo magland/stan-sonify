@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# posteriordb gallery: local environment, sources, builds and sampled data
+pipeline/.venv/
+pipeline/posteriordb/
+pipeline/build/
+gallery-data/

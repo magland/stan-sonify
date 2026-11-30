@@ -17,6 +17,7 @@ export interface Draws {
   numChains: number
   drawsPerChain: number   // draws per chain available so far
   totalPerChain: number   // draws per chain requested
+  warmup?: number         // the first draws of each chain that are warmup (adaptation)
   seconds: number
 }
 
@@ -63,6 +64,7 @@ export function useSampler() {
       const result: Draws = {
         paramNames: m.paramNames, draws: m.draws, numChains: job.numChains,
         drawsPerChain: m.drawsPerChain, totalPerChain: job.drawsPerChain, seconds: m.seconds,
+        warmup: job.adaptIters,
       }
       setState((s) => m.done
         ? { ...s, phase: 'done', message: '', result, progress: s.progress.map(() => 1) }

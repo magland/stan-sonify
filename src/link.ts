@@ -92,6 +92,20 @@ export function buildLink(run: RunLink, l: Required<ListenLink>): string {
   p.set('chains', String(run.chains))
   p.set('draws', String(run.draws))
   p.set('run', '1')
+  setListenParams(p, l)
+  return pageUrl(p)
+}
+
+// This page's URL with the given query parameters.
+export function pageUrl(p: URLSearchParams): string {
+  // URLSearchParams escapes commas and brackets; they are safe in a query string and
+  // easier to read (quantity names such as beta[93]).
+  const q = p.toString().replace(/%2C/g, ',').replace(/%5B/g, '[').replace(/%5D/g, ']')
+  return `${location.origin}${location.pathname}?${q}`
+}
+
+// The listen settings as query parameters (see the list at the top).
+export function setListenParams(p: URLSearchParams, l: Required<ListenLink>) {
   p.set('rate', String(l.rate))
   p.set('overlap', String(l.overlap))
   p.set('pitch', l.snap ? 'major' : 'continuous')
@@ -104,6 +118,4 @@ export function buildLink(run: RunLink, l: Required<ListenLink>): string {
   p.set('x', l.x)
   p.set('y', l.y)
   p.set('trail', String(l.trail))
-  // URLSearchParams escapes commas; they are safe in a query string and easier to read.
-  return `${location.origin}${location.pathname}?${p.toString().replace(/%2C/g, ',')}`
 }

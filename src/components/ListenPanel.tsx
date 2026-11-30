@@ -2,9 +2,10 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { Draws } from '../sampler/useSampler'
 import { displayedIndices } from '../stats/summary'
 import { computePCA } from '../stats/pca'
-import { REST, SonificationEngine, type EngineSettings } from '../audio/engine'
+import { REST, type EngineSettings } from '../audio/engine'
+import { engine } from '../audio/sharedEngine'
 import { renderWav } from '../audio/render'
-import { buildLink, type ChainMode, type ListenLink, type Loudness, type RunLink } from '../link'
+import type { ChainMode, ListenLink, Loudness } from '../link'
 import { BASE_HZ, NUM_CHANNELS, robustScale, zScore } from '../audio/pitch'
 import TraceStrip from '../plots/TraceStrip'
 import ScatterPlot from '../plots/ScatterPlot'
@@ -25,14 +26,13 @@ const TRACE_WINDOW = 2000         // draws across each trace strip (2 s at 1000 
 const STRIP_W = 380, STRIP_H = 38
 const SCATTER_SIZE = 380
 
-// One engine (and so one AudioContext) for the page.
-const engine = new SonificationEngine()
-// Development builds expose the engine for inspection from the browser console.
-if (import.meta.env.DEV) (window as unknown as { __sonify: SonificationEngine }).__sonify = engine
 
 interface Props {
   result: Draws
-  run: RunLink & { edited: boolean }  // what was sampled, for links
+  name: string                        // start of saved file names
+  // A link that reproduces this view with the given listen settings, and an optional note
+  // to show with it.
+  makeLink: (l: Required<ListenLink>) => { url: string; note?: string }
   initial?: ListenLink                // starting settings, from a deep link
 }
 
@@ -40,7 +40,7 @@ interface Props {
 // starts fresh for every run (from `initial` where given, else defaults).
 export default memo(ListenPanel)
 
-function ListenPanel({ result, run, initial }: Props) {
+function ListenPanel({ result, name: fileStem, makeLink, initial }: Props) {
   const quantities = useMemo(() => displayedIndices(result.paramNames), [result])
   const baseScales = useMemo(() => result.draws.map((x) => robustScale(x)), [result])
 
@@ -190,7 +190,7 @@ function ListenPanel({ result, run, initial }: Props) {
     if (entries.length === 0) return
     const first = entries.find((d) => d !== REST) ?? 0
     const which = typeof mode === 'number' ? `chain${mode + 1}` : mode === 'alternate' ? 'alternating' : 'all'
-    const name = `${run.example}-${which}-draw${(first % result.drawsPerChain) + 1}-${rate}dps.wav`
+    const name = `${fileStem}-${which}-draw${(first % result.drawsPerChain) + 1}-${rate}dps.wav`
     setRendering(true); setExportNote('')
     try {
       const blob = await renderWav(entries, { draws, scales }, settings)
@@ -209,13 +209,13 @@ function ListenPanel({ result, run, initial }: Props) {
 
   // Copy a link that reproduces this run and these settings; also show it in the address bar.
   const copyLink = async () => {
-    const url = buildLink({ example: run.example, chains: result.numChains, draws: result.totalPerChain }, {
+    const { url, note } = makeLink({
       rate, overlap, snap, loudness, mode, segment, pca: pcaOn, trail: tail,
       channels: dims.map((q) => names[q]), muted: muted.flatMap((m, k) => (m ? [k] : [])),
       x: names[scX], y: names[scY],
     })
     window.history.replaceState(null, '', url)
-    const edits = run.edited ? ' It loads the example as published, without your edits to the code or data.' : ''
+    const edits = note ? ` ${note}` : ''
     try {
       await navigator.clipboard.writeText(url)
       setExportNote(`Link copied.${edits}`)
@@ -237,6 +237,7 @@ function ListenPanel({ result, run, initial }: Props) {
     : pos === null
     ? (playing ? 'Starting…' : 'Stopped')
     : `Chain ${Math.floor(pos / result.drawsPerChain) + 1} · draw ${fmtInt((pos % result.drawsPerChain) + 1)} of ${fmtInt(result.drawsPerChain)}`
+      + ((pos % result.drawsPerChain) < (result.warmup ?? 0) ? ' · warmup' : '')
 
   const quantityOptions = useMemo(() => [
     ...quantities.map((q) => ({ value: q, label: result.paramNames[q] })),

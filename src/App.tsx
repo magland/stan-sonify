@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { json } from '@codemirror/lang-json'
 import CodeEditor from './components/CodeEditor'
 import SummaryTable from './components/SummaryTable'
@@ -7,7 +7,7 @@ import ListenPanel from './components/ListenPanel'
 import { EXAMPLES, formatData } from './examples'
 import { stanLanguage } from './stan/stanLanguage'
 import { useSampler } from './sampler/useSampler'
-import { parseLink, type ListenLink, type RunLink } from './link'
+import { buildLink, parseLink, type ListenLink, type RunLink } from './link'
 
 const jsonLanguage = json()
 
@@ -84,6 +84,12 @@ export default function App() {
     return state.runId === 1 ? { ...fromExample, ...definedOnly(link.listen) } : fromExample
   }, [runExampleId, state.runId, link])
 
+  const result = state.result
+  const makeLink = useCallback((l: Required<ListenLink>) => ({
+    url: buildLink({ example: lastRun?.example ?? exampleId, chains: result?.numChains ?? chains, draws: result?.totalPerChain ?? draws }, l),
+    note: lastRun?.edited ? 'It loads the example as published, without your edits to the code or data.' : undefined,
+  }), [lastRun, result, exampleId, chains, draws])
+
   return (
     <div className="app">
       <header>
@@ -121,8 +127,8 @@ export default function App() {
       </main>
 
       {state.result && lastRun && (
-        <ListenPanel key={state.runId} result={state.result} run={lastRun}
-          initial={initialListen} />
+        <ListenPanel key={state.runId} result={state.result} name={lastRun.example}
+          makeLink={makeLink} initial={initialListen} />
       )}
 
       <footer>

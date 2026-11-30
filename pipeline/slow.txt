@@ -1,0 +1,24 @@
+# Posteriors known or expected to take long to sample. sample.py runs these after the
+# others, so the quick ones reach the gallery first.
+mnist-nn_rbm1bJ100
+mnist_100-nn_rbm1bJ10
+election88-election88_full
+hmm_gaussian_simulated-hmm_gaussian
+iohmm_reg_simulated-iohmm_reg
+prideprejudice_chapter-ldaK5
+prideprejudice_paragraph-ldaK5
+prostate-logistic_regression_rhs
+rstan_downloads-prophet
+sat-hier_2pl
+science_irt-grsm_latent_reg_irt
+timssAusTwn_irt-gpcm_latent_reg_irt
+synthetic_grid_RBF_kernels-kronecker_gp
+state_wide_presidential_votes-hierarchical_gp
+traffic_accident_nyc-bym2_offset_only
+sir-sir
+soil_carbon-soil_incubation
+uk_drivers-state_space_stochastic_level_stochastic_seasonal
+three_docs1200-ldaK2
+three_men1-ldaK2
+three_men2-ldaK2
+three_men3-ldaK2

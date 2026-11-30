@@ -26,6 +26,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+        env:
+          # The gallery's data, uploaded with pipeline/upload.mjs.
+          VITE_GALLERY_DATA_URL: https://media.magland.org/stan-sonify/gallery/v1/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

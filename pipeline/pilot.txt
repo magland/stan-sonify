@@ -1,0 +1,14 @@
+# A varied first set: funnels, multiple modes, slow mixing, ODEs, easy baselines.
+kidiq-kidscore_momiq
+eight_schools-eight_schools_noncentered
+eight_schools-eight_schools_centered
+radon_mn-radon_variable_intercept_slope_centered
+bball_drive_event_0-hmm_drive_0
+low_dim_gauss_mix-low_dim_gauss_mix
+normal_5-normal_mixture_k
+arK-arK
+garch-garch11
+hudson_lynx_hare-lotka_volterra
+gp_pois_regr-gp_pois_regr
+ovarian-logistic_regression_rhs
+diamonds-diamonds

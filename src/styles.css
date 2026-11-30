@@ -147,3 +147,46 @@ footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid var(--border
 footer a { color: var(--text-muted); }
 .export { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
 .export-note { margin: 6px 0 0; }
+
+/* posteriordb gallery (gallery.html) */
+.gallery header h1 a { color: inherit; text-decoration: none; }
+.gallery footer a, .gallery-row-name a, .back-link { color: var(--accent); }
+.gallery .summary-controls { margin-top: 18px; }
+
+.gallery-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.gallery-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 16px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
+.gallery-row-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.gallery-row-name a { font-family: var(--mono); font-size: 13.5px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gallery-row-name a:hover { text-decoration: underline; }
+.gallery-row-name .hint { white-space: nowrap; }
+@media (max-width: 700px) {
+  .gallery-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .chain-buttons { grid-column: 1 / -1; }
+}
+
+.mix-label { font-size: 12px; padding: 1px 8px; border-radius: 10px; white-space: nowrap; border: 1px solid currentColor; }
+.mix-good { color: var(--text-faint); }
+.mix-slow { color: #a8740f; }
+.mix-bad { color: var(--warn); }
+
+.chain-buttons { display: flex; gap: 6px; }
+/* Each chain's button fills as the chain plays (--p, the fraction played); a tick marks the
+   end of warmup (--w). */
+.chain-button {
+  position: relative; min-width: 54px; padding: 3px 10px; font-size: 13px; font-variant-numeric: tabular-nums;
+  background:
+    linear-gradient(to right, transparent calc(var(--w) * 100% - 1px), var(--text-faint) calc(var(--w) * 100% - 1px), var(--text-faint) calc(var(--w) * 100%), transparent calc(var(--w) * 100%)) bottom / 100% 3px no-repeat,
+    linear-gradient(to right, color-mix(in srgb, var(--accent) 22%, transparent) calc(var(--p) * 100%), var(--surface) calc(var(--p) * 100%));
+}
+.chain-button.playing { border-color: var(--accent); color: var(--accent); }
+.chain-icon { display: inline-block; width: 1.1em; text-align: center; font-size: 11px; }
+
+.back-link { display: inline-block; margin-top: 16px; font-size: 14px; text-decoration: none; }
+.back-link:hover { text-decoration: underline; }
+.gallery-detail { margin-top: 12px; }
+.gallery-detail .section-head { justify-content: flex-start; }
+.gallery-detail code { font-family: var(--mono); font-size: 13px; }
+.gallery-detail-body { display: grid; gap: 8px; }
+.gallery-detail summary { cursor: pointer; font-size: 14px; color: var(--text-muted); }
+.gallery-detail details[open] summary { margin-bottom: 6px; }
+.code-block { font-family: var(--mono); font-size: 12.5px; line-height: 1.5; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; max-height: 420px; overflow: auto; margin: 0; white-space: pre; }
