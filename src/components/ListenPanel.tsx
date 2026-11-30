@@ -17,6 +17,7 @@ const OVERLAPS = [1, 2, 5, 10, 20, 50]
 const TRAILS = [50, 100, 200, 500, 1000, 2000]
 const SEGMENTS = [0.5, 1, 2, 5]   // s of each chain per turn when alternating
 const GAP_SECONDS = 0.2           // silence between segments when alternating
+const MAX_PCA_DIMS = 200          // PCA is quadratic in the dimension; beyond this it would stall the page
 const CLIPS = [5, 10, 20, 30, 60, 0] // s of audio per WAV file; 0: to the end
 const MAX_CLIP_SECONDS = 300
 
@@ -43,10 +44,12 @@ export default function ListenPanel({ result, run, initial }: Props) {
 
   // Optional principal components, appended after the model's quantities (so existing
   // indices stay valid) and usable like any other quantity.
-  const [pcaOn, setPcaOn] = useState(!!initial?.pca)
+  const pcaDims = useMemo(() => quantities.filter((q) => result.paramNames[q] !== 'lp__'), [result, quantities])
+  const pcaAllowed = pcaDims.length <= MAX_PCA_DIMS
+  const [pcaOn, setPcaOn] = useState(!!initial?.pca && pcaAllowed)
   const pca = useMemo(() => (pcaOn
-    ? computePCA(result.draws, quantities.filter((q) => result.paramNames[q] !== 'lp__'), NUM_CHANNELS)
-    : null), [pcaOn, result, quantities])
+    ? computePCA(result.draws, pcaDims, NUM_CHANNELS)
+    : null), [pcaOn, result, pcaDims])
   const firstPC = result.paramNames.length
   const names = useMemo(() => (pca ? [...result.paramNames, ...pca.names] : result.paramNames), [pca, result])
   const draws = useMemo(() => (pca ? [...result.draws, ...pca.scores] : result.draws), [pca, result])
@@ -286,8 +289,10 @@ export default function ListenPanel({ result, run, initial }: Props) {
             { value: '40', label: 'equal, quiet (40 phon)' }, { value: '60', label: 'equal, moderate (60 phon)' },
             { value: '80', label: 'equal, loud (80 phon)' }, { value: 'flat', label: 'flat' },
           ]} onChange={setLoudness} />
-        <label className="choice" title="Add principal components of the parameters (each standardized; lp__ excluded) as quantities you can play and plot.">
-          <input type="checkbox" checked={pcaOn} onChange={(e) => togglePCA(e.target.checked)} /> PCA
+        <label className="choice" title={pcaAllowed
+          ? 'Add principal components of the parameters (each standardized; lp__ excluded) as quantities you can play and plot.'
+          : `PCA is available for up to ${MAX_PCA_DIMS} parameters; this model has ${fmtInt(pcaDims.length)}.`}>
+          <input type="checkbox" checked={pcaOn} disabled={!pcaAllowed} onChange={(e) => togglePCA(e.target.checked)} /> PCA
         </label>
       </div>
 

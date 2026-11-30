@@ -7,7 +7,7 @@ import ListenPanel from './components/ListenPanel'
 import { EXAMPLES, formatData } from './examples'
 import { stanLanguage } from './stan/stanLanguage'
 import { useSampler } from './sampler/useSampler'
-import { parseLink, type RunLink } from './link'
+import { parseLink, type ListenLink, type RunLink } from './link'
 
 const jsonLanguage = json()
 
@@ -17,9 +17,14 @@ export default function App() {
   const [exampleId, setExampleId] = useState(() => (EXAMPLES.some((e) => e.id === link.example) ? link.example! : EXAMPLES[0].id))
   const example = EXAMPLES.find((e) => e.id === exampleId)!
   const [code, setCode] = useState(example.code)
-  const [dataText, setDataText] = useState(formatData(example.data))
+  // The example's data as JSON text: inline, or fetched from public/ for large data sets.
+  // `pristine` is the example's own text, to tell whether the data were edited.
+  const [pristine, setPristine] = useState(() => (example.data ? { id: example.id, text: formatData(example.data) } : null))
+  const [dataText, setDataText] = useState(pristine?.text ?? '')
+  const [dataLoadError, setDataLoadError] = useState<string | null>(null)
+  const dataReady = pristine?.id === exampleId
   const [chains, setChains] = useState(link.chains ?? 4)
-  const [draws, setDraws] = useState(link.draws ?? 10000)
+  const [draws, setDraws] = useState(link.draws ?? example.draws ?? 10000)
   const { state, run } = useSampler()
   // What the latest run sampled, for links to it; `edited` if the code or data were not the example's.
   const [lastRun, setLastRun] = useState<RunLink & { edited: boolean } | null>(null)
@@ -28,24 +33,52 @@ export default function App() {
     try { JSON.parse(dataText || '{}'); return null } catch (e) { return (e as Error).message }
   }, [dataText])
 
+  useEffect(() => {
+    if (!example.dataUrl || pristine?.id === example.id) return
+    let cancelled = false
+    fetch(`${import.meta.env.BASE_URL}${example.dataUrl}`)
+      .then((r) => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json() })
+      .then((d: Record<string, unknown>) => {
+        if (cancelled) return
+        const text = formatData(d)
+        setPristine({ id: example.id, text })
+        setDataText(text)
+      })
+      .catch((e: Error) => { if (!cancelled) setDataLoadError(`Could not load the example's data: ${e.message}`) })
+    return () => { cancelled = true }
+  }, [example, pristine])
+
   const chooseExample = (id: string) => {
     const e = EXAMPLES.find((x) => x.id === id)!
     setExampleId(id)
     setCode(e.code)
-    setDataText(formatData(e.data))
+    setDataLoadError(null)
+    if (e.data) {
+      const text = formatData(e.data)
+      setPristine({ id, text })
+      setDataText(text)
+    } else setDataText('')
+    if (e.draws) setDraws(e.draws)
   }
 
   const busy = state.phase === 'compiling' || state.phase === 'loading' || state.phase === 'sampling'
   const onSample = () => {
-    setLastRun({ example: exampleId, chains, draws, edited: code !== example.code || dataText !== formatData(example.data) })
+    setLastRun({ example: exampleId, chains, draws, edited: code !== example.code || dataText !== pristine?.text })
     void run(code, JSON.parse(dataText || '{}'), chains, draws)
   }
 
-  // run=1 in the link: sample once on load.
+  // run=1 in the link: sample once on load (once the example's data are in).
   const autoRan = useRef(false)
   useEffect(() => {
-    if (link.run && !autoRan.current) { autoRan.current = true; onSample() }
+    if (link.run && !autoRan.current && dataReady) { autoRan.current = true; onSample() }
   })
+
+  // Listen settings to start from: the example's channels and scatter axes, and for the
+  // first run, anything the deep link sets.
+  const runExample = lastRun && EXAMPLES.find((e) => e.id === lastRun.example)
+  const exampleListen: ListenLink = { channels: runExample?.channels, x: runExample?.scatter?.[0], y: runExample?.scatter?.[1] }
+  const definedOnly = (o: ListenLink) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined))
+  const initialListen = state.runId === 1 ? { ...exampleListen, ...definedOnly(link.listen) } : exampleListen
 
   return (
     <div className="app">
@@ -68,14 +101,16 @@ export default function App() {
           <p className="description">{example.description}</p>
           <CodeEditor value={code} onChange={setCode} language={stanLanguage} minHeight="260px" />
           <h3>Data <span className="hint">(JSON)</span></h3>
-          <CodeEditor value={dataText} onChange={setDataText} language={jsonLanguage} minHeight="40px" />
+          {dataReady || !example.dataUrl
+            ? <CodeEditor value={dataText} onChange={setDataText} language={jsonLanguage} minHeight="40px" />
+            : <p className={dataLoadError ? 'error' : 'status'}>{dataLoadError ?? 'Loading data…'}</p>}
           {dataError && <p className="error">Data is not valid JSON: {dataError}</p>}
         </section>
 
         <section className="results">
           <RunPanel
             chains={chains} setChains={setChains} draws={draws} setDraws={setDraws}
-            onSample={onSample} disabled={busy || !!dataError} state={state}
+            onSample={onSample} disabled={busy || !!dataError || !dataReady} state={state}
           />
           {state.result && <SummaryTable result={state.result} />}
         </section>
@@ -83,7 +118,7 @@ export default function App() {
 
       {state.result && lastRun && (
         <ListenPanel key={state.runId} result={state.result} run={lastRun}
-          initial={state.runId === 1 ? link.listen : undefined} />
+          initial={initialListen} />
       )}
 
       <footer>

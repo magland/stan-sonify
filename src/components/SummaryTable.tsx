@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { Draws } from '../sampler/useSampler'
 import { displayedIndices, summarize, type ParamSummary } from '../stats/summary'
 
+const SLICE_MS = 8 // longest stretch of summarizing before yielding to the page
+
 // Significant-figure formatting that keeps columns readable.
 function fmt(x: number): string {
   if (!Number.isFinite(x)) return '–'
@@ -11,19 +13,24 @@ function fmt(x: number): string {
 }
 
 export default function SummaryTable({ result }: { result: Draws }) {
-  // Computed one quantity per task, so that a large set of draws (which can arrive every
+  // Computed in short slices of work, so that a large set of draws (which can arrive every
   // few seconds during sampling) never blocks the page, and with it the audio scheduler,
-  // for long. The previous table stays up until the new one is complete.
+  // for long. (One quantity per task was too slow for thousands of quantities: browsers
+  // delay nested timers by at least 4 ms.) The previous table stays up until the new one
+  // is complete.
   const [rows, setRows] = useState<ParamSummary[]>([])
   useEffect(() => {
     const indices = displayedIndices(result.paramNames)
     const out: ParamSummary[] = []
     let timer = 0
     const step = (k: number) => {
-      if (k === indices.length) { setRows(out); return }
-      const i = indices[k]
-      out.push(summarize(result.paramNames[i], result.draws[i], result.numChains))
-      timer = window.setTimeout(() => step(k + 1), 0)
+      const end = performance.now() + SLICE_MS
+      while (k < indices.length && performance.now() < end) {
+        const i = indices[k++]
+        out.push(summarize(result.paramNames[i], result.draws[i], result.numChains))
+      }
+      if (k === indices.length) setRows(out)
+      else timer = window.setTimeout(() => step(k), 0)
     }
     timer = window.setTimeout(() => step(0), 0)
     return () => clearTimeout(timer)

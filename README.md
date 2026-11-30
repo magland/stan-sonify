@@ -20,7 +20,8 @@ Open http://127.0.0.1:3000 (not `localhost`). The public compilation server (sta
 
 ## Layout
 
-- `src/examples.ts`: example models, from simple to involved.
+- `src/examples.ts`: example models, from simple to involved, then two real-data models from [posteriordb](https://github.com/stan-dev/posteriordb) (BSD-3-Clause): an NBA drive hidden Markov model and an ovarian cancer regression with a regularized horseshoe prior.
+- `public/data/`: data for the real-data examples, fetched when the example is chosen.
 - `src/link.ts`: deep-link parameters (parse and build).
 - `src/stan/stanLanguage.ts`: Stan syntax highlighting for CodeMirror.
 - `src/sampler/`: compilation, the sampler Web Worker, and the `useSampler` hook.
