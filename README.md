@@ -13,13 +13,19 @@ npm run dev
 
 Open http://127.0.0.1:3000 (not `localhost`). The public compilation server (stan-wasm.flatironinstitute.org) only accepts browser requests from a fixed list of origins; for local work these are `http://127.0.0.1:3000` (dev server) and `http://127.0.0.1:4173` (`npm run preview`), and the Vite config pins both.
 
+## Saving audio and linking
+
+- **Save WAV** (Listen panel) renders the current play order, with the current settings and mutes, to a mono 16-bit 44.1 kHz WAV file: a clip of 5–60 s (or to the end, at most 5 min) from the start or from the current draw. It renders offline through the same synth as live playback (`src/audio/render.ts`).
+- **Copy link** copies a URL that opens the example, samples it with the same chains and draws, and sets the listen settings; audio still starts with Play (browsers require a click). The parameters are listed in `src/link.ts`, e.g. `?example=slowStart&chains=4&draws=10000&run=1&rate=1000&overlap=10&play=1&ch=lp__,x1,x2,z.1,z.2,z.3&mute=4,5,6`. Links name an example, so they do not carry edits to the code or data.
+
 ## Layout
 
 - `src/examples.ts`: example models, from simple to involved.
+- `src/link.ts`: deep-link parameters (parse and build).
 - `src/stan/stanLanguage.ts`: Stan syntax highlighting for CodeMirror.
 - `src/sampler/`: compilation, the sampler Web Worker, and the `useSampler` hook.
 - `src/stats/summary.ts`: posterior summaries and rank-normalized split R-hat.
-- `src/audio/`: the sonification. `pitch.ts` maps draws to pitch (median and robust sd, octave band per channel), `loudness.ts` applies ISO 226 equal-loudness contours, `engine.ts` schedules draws on the audio clock, and `synthWorklet.ts` renders them on the audio thread: each channel is a bank of continuously sounding sine voices that glide from draw to draw, with no amplitude envelopes (short envelopes crackle).
+- `src/audio/`: the sonification. `pitch.ts` maps draws to pitch (median and robust sd, octave band per channel), `loudness.ts` applies ISO 226 equal-loudness contours, `engine.ts` schedules draws on the audio clock, `render.ts` renders them offline to WAV, and `synthWorklet.ts` renders them on the audio thread: each channel is a bank of continuously sounding sine voices that glide from draw to draw, with no amplitude envelopes (short envelopes crackle).
 - `src/plots/`: canvas plots that follow playback (trace strips with histograms, scatter with a trail).
 
 ## Notes

@@ -12,6 +12,10 @@
 // follows where the draws are.
 //
 // Channel mutes fade with a short one-pole ramp. The mix passes through a soft clipper.
+//
+// For offline rendering (render.ts), the node is created with all its draws in
+// processorOptions.preload, so they are in place before the first sample is rendered
+// (port messages could arrive after an offline render has already run ahead).
 
 // Minimal declarations for the AudioWorklet global scope.
 declare const sampleRate: number
@@ -19,6 +23,7 @@ declare const currentFrame: number
 declare function registerProcessor(name: string, ctor: unknown): void
 declare class AudioWorkletProcessor {
   readonly port: MessagePort
+  constructor(options?: unknown)
 }
 
 export interface SynthDrawBatch {
@@ -33,6 +38,13 @@ export type SynthMessage =
   | { type: 'config'; channels: number; overlap: number }
   | { type: 'mute'; muted: boolean[] }
   | { type: 'clear' }
+
+// Everything an offline render plays, handed to the processor at construction.
+export interface SynthPreload {
+  overlap: number
+  muted: boolean[]      // per channel
+  batch: SynthDrawBatch
+}
 
 const TABLE = 8192
 const SINE = new Float32Array(TABLE + 1)
@@ -73,10 +85,16 @@ class SonifySynth extends AudioWorkletProcessor {
   private mute = new Float64Array(6).fill(1)
   private muteTarget = new Float64Array(6).fill(1)
 
-  constructor() {
-    super()
+  constructor(options?: { processorOptions?: { preload?: SynthPreload } }) {
+    super(options)
     this.port.onmessage = (e: MessageEvent<SynthMessage>) => this.onMessage(e.data)
     this.reset()
+    const p = options?.processorOptions?.preload
+    if (p) {
+      this.onMessage({ type: 'config', channels: p.muted.length, overlap: p.overlap })
+      p.muted.forEach((mu, k) => { this.mute[k] = this.muteTarget[k] = mu ? 0 : 1 })
+      this.onMessage(p.batch)
+    }
   }
 
   private reset() {

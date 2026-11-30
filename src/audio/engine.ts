@@ -37,6 +37,33 @@ export interface EngineData {
   scales: Scale[]       // per quantity
 }
 
+// Voices per channel for an overlap setting.
+export const clampOverlap = (overlap: number) => Math.max(1, Math.min(50, Math.round(overlap)))
+
+// Per-channel frequencies and amplitudes, indexed [i * NUM_CHANNELS + k], for a run of
+// play-order entries. A rest is silence at the channel's last pitch, so nothing sweeps;
+// lastFreq (per channel) carries that pitch across calls and is updated.
+export function drawBatch(entries: ArrayLike<number>, data: EngineData, s: EngineSettings, overlap: number, lastFreq: number[]) {
+  const C = NUM_CHANNELS, n = entries.length
+  const freqs = new Float32Array(n * C), amps = new Float32Array(n * C)
+  const voiceScale = 1 / Math.sqrt(overlap)
+  for (let i = 0; i < n; i++) {
+    const d = entries[i]
+    for (let k = 0; k < C; k++) {
+      if (d < 0) {
+        freqs[i * C + k] = lastFreq[k]
+        continue
+      }
+      const q = s.dims[k]
+      const f = channelFreq(k, zScore(data.draws[q][d], data.scales[q]), s.snap)
+      freqs[i * C + k] = f
+      amps[i * C + k] = toneAmplitude(f, s.phon) * voiceScale
+      lastFreq[k] = f
+    }
+  }
+  return { freqs, amps }
+}
+
 export const REST = -1      // play-order entry: one draw interval of silence
 const FADE_TC = 0.02      // s, time constant of output fades
 const FADE_MS = 120       // wait after a fade-out before resetting the synth
@@ -96,7 +123,7 @@ export class SonificationEngine {
     void this.ready!.then(() => new Promise((r) => setTimeout(r, wait))).then(() => {
       if (gen !== this.generation) return
       const s = this.settings!
-      this.overlap = Math.max(1, Math.min(50, Math.round(s.overlap)))
+      this.overlap = clampOverlap(s.overlap)
       this.post({ type: 'config', channels: NUM_CHANNELS, overlap: this.overlap })
       this.post({ type: 'mute', muted: s.muted })
       const t0 = ctx.currentTime + 0.05
@@ -213,24 +240,11 @@ export class SonificationEngine {
     }
     const count = Math.max(0, Math.min(this.order.length - this.next, Math.ceil((horizon - this.nextTime) / dur)))
     if (count === 0) return
-    const C = NUM_CHANNELS, data = this.data!
-    const times = new Float64Array(count), freqs = new Float32Array(count * C), amps = new Float32Array(count * C)
-    const voiceScale = 1 / Math.sqrt(this.overlap)
+    const entries = this.order.slice(this.next, this.next + count)
+    const { freqs, amps } = drawBatch(entries, this.data!, s, this.overlap, this.lastFreq)
+    const times = new Float64Array(count)
     for (let i = 0; i < count; i++) {
-      const d = this.order[this.next]
       times[i] = this.nextTime
-      for (let k = 0; k < C; k++) {
-        if (d < 0) { // a rest: silence at the last pitch, so nothing sweeps
-          freqs[i * C + k] = this.lastFreq[k]
-          amps[i * C + k] = 0
-          continue
-        }
-        const q = s.dims[k]
-        const f = channelFreq(k, zScore(data.draws[q][d], data.scales[q]), s.snap)
-        freqs[i * C + k] = f
-        amps[i * C + k] = toneAmplitude(f, s.phon) * voiceScale
-        this.lastFreq[k] = f
-      }
       this.times[this.next] = this.nextTime
       this.next++
       this.nextTime += dur

@@ -139,3 +139,5 @@ td.warn { color: var(--warn); font-weight: 600; }
 
 footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-faint); }
 footer a { color: var(--text-muted); }
+.export { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.export-note { margin: 6px 0 0; }

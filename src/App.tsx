@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { json } from '@codemirror/lang-json'
 import CodeEditor from './components/CodeEditor'
 import SummaryTable from './components/SummaryTable'
@@ -7,17 +7,22 @@ import ListenPanel from './components/ListenPanel'
 import { EXAMPLES, formatData } from './examples'
 import { stanLanguage } from './stan/stanLanguage'
 import { useSampler } from './sampler/useSampler'
+import { parseLink, type RunLink } from './link'
 
 const jsonLanguage = json()
 
 export default function App() {
-  const [exampleId, setExampleId] = useState(EXAMPLES[0].id)
+  // A deep link (see link.ts) sets the starting example and settings.
+  const [link] = useState(() => parseLink(window.location.search))
+  const [exampleId, setExampleId] = useState(() => (EXAMPLES.some((e) => e.id === link.example) ? link.example! : EXAMPLES[0].id))
   const example = EXAMPLES.find((e) => e.id === exampleId)!
   const [code, setCode] = useState(example.code)
   const [dataText, setDataText] = useState(formatData(example.data))
-  const [chains, setChains] = useState(4)
-  const [draws, setDraws] = useState(10000)
+  const [chains, setChains] = useState(link.chains ?? 4)
+  const [draws, setDraws] = useState(link.draws ?? 10000)
   const { state, run } = useSampler()
+  // What the latest run sampled, for links to it; `edited` if the code or data were not the example's.
+  const [lastRun, setLastRun] = useState<RunLink & { edited: boolean } | null>(null)
 
   const dataError = useMemo(() => {
     try { JSON.parse(dataText || '{}'); return null } catch (e) { return (e as Error).message }
@@ -31,7 +36,16 @@ export default function App() {
   }
 
   const busy = state.phase === 'compiling' || state.phase === 'loading' || state.phase === 'sampling'
-  const onSample = () => run(code, JSON.parse(dataText || '{}'), chains, draws)
+  const onSample = () => {
+    setLastRun({ example: exampleId, chains, draws, edited: code !== example.code || dataText !== formatData(example.data) })
+    void run(code, JSON.parse(dataText || '{}'), chains, draws)
+  }
+
+  // run=1 in the link: sample once on load.
+  const autoRan = useRef(false)
+  useEffect(() => {
+    if (link.run && !autoRan.current) { autoRan.current = true; onSample() }
+  })
 
   return (
     <div className="app">
@@ -67,7 +81,10 @@ export default function App() {
         </section>
       </main>
 
-      {state.result && <ListenPanel key={state.runId} result={state.result} />}
+      {state.result && lastRun && (
+        <ListenPanel key={state.runId} result={state.result} run={lastRun}
+          initial={state.runId === 1 ? link.listen : undefined} />
+      )}
 
       <footer>
         Compiled by the <a href="https://stan-playground.flatironinstitute.org" target="_blank" rel="noreferrer">Stan Playground</a>{' '}

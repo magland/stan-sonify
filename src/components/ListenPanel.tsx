@@ -2,15 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Draws } from '../sampler/useSampler'
 import { displayedIndices } from '../stats/summary'
 import { computePCA } from '../stats/pca'
-import { REST, SonificationEngine } from '../audio/engine'
+import { REST, SonificationEngine, type EngineSettings } from '../audio/engine'
+import { renderWav } from '../audio/render'
+import { buildLink, type ChainMode, type ListenLink, type Loudness, type RunLink } from '../link'
 import { BASE_HZ, NUM_CHANNELS, robustScale, zScore } from '../audio/pitch'
 import TraceStrip from '../plots/TraceStrip'
 import ScatterPlot from '../plots/ScatterPlot'
 import Choice from './Choice'
-
-type Loudness = 'flat' | '40' | '60' | '80'
-// Which chains to play: all one after another, all alternating in short segments, or one.
-type ChainMode = 'sequence' | 'alternate' | number
 
 const fmtInt = (n: number) => n.toLocaleString('en-US')
 
@@ -19,6 +17,8 @@ const OVERLAPS = [1, 2, 5, 10, 20, 50]
 const TRAILS = [50, 100, 200, 500, 1000, 2000]
 const SEGMENTS = [0.5, 1, 2, 5]   // s of each chain per turn when alternating
 const GAP_SECONDS = 0.2           // silence between segments when alternating
+const CLIPS = [5, 10, 20, 30, 60, 0] // s of audio per WAV file; 0: to the end
+const MAX_CLIP_SECONDS = 300
 
 const TRACE_WINDOW = 2000         // draws across each trace strip (2 s at 1000 draws/s)
 const STRIP_W = 380, STRIP_H = 38
@@ -29,15 +29,21 @@ const engine = new SonificationEngine()
 // Development builds expose the engine for inspection from the browser console.
 if (import.meta.env.DEV) (window as unknown as { __sonify: SonificationEngine }).__sonify = engine
 
+interface Props {
+  result: Draws
+  run: RunLink & { edited: boolean }  // what was sampled, for links
+  initial?: ListenLink                // starting settings, from a deep link
+}
+
 // The parent remounts this panel (via `key`) for each new set of draws, so its state
-// starts fresh for every run.
-export default function ListenPanel({ result }: { result: Draws }) {
+// starts fresh for every run (from `initial` where given, else defaults).
+export default function ListenPanel({ result, run, initial }: Props) {
   const quantities = useMemo(() => displayedIndices(result.paramNames), [result])
   const baseScales = useMemo(() => result.draws.map((x) => robustScale(x)), [result])
 
   // Optional principal components, appended after the model's quantities (so existing
   // indices stay valid) and usable like any other quantity.
-  const [pcaOn, setPcaOn] = useState(false)
+  const [pcaOn, setPcaOn] = useState(!!initial?.pca)
   const pca = useMemo(() => (pcaOn
     ? computePCA(result.draws, quantities.filter((q) => result.paramNames[q] !== 'lp__'), NUM_CHANNELS)
     : null), [pcaOn, result, quantities])
@@ -47,22 +53,44 @@ export default function ListenPanel({ result }: { result: Draws }) {
   const scales = useMemo(() => (pca ? [...baseScales, ...pca.scores.map((x) => robustScale(x))] : baseScales), [pca, baseScales])
   const pcIndices = pca ? pca.names.map((_, c) => firstPC + c) : []
 
+  // Starting settings: from the deep link where it names something that exists here.
   // Default channels: the first displayed quantities (lp__ first), repeating if there are
   // fewer than NUM_CHANNELS.
-  const [dims, setDims] = useState(() => [...Array(NUM_CHANNELS).keys()].map((k) => quantities[k % quantities.length]))
-  const [muted, setMuted] = useState<boolean[]>(() => new Array(NUM_CHANNELS).fill(false))
-  const [rate, setRate] = useState(1000)
-  const [overlap, setOverlap] = useState(10)
-  const [snap, setSnap] = useState(false)
-  const [loudness, setLoudness] = useState<Loudness>('60')
-  const [mode, setMode] = useState<ChainMode>('sequence')
-  const [segment, setSegment] = useState(2)
+  const [start] = useState(() => {
+    const byName = (n: string | undefined) => {
+      const q = n === undefined ? -1 : names.indexOf(n)
+      return q >= 0 && (quantities.includes(q) || q >= firstPC) ? q : undefined
+    }
+    const m = initial?.mode
+    const rate0 = initial?.rate ?? 1000, mode0: ChainMode = typeof m === 'number' && m >= result.numChains ? 'sequence' : m ?? 'sequence'
+    const segment0 = initial?.segment ?? 2
+    return {
+      dims: [...Array(NUM_CHANNELS).keys()].map((k) => byName(initial?.channels?.[k]) ?? quantities[k % quantities.length]),
+      muted: [...Array(NUM_CHANNELS).keys()].map((k) => initial?.muted?.includes(k) ?? false),
+      rate: rate0, mode: mode0, segment: segment0,
+      x: byName(initial?.x) ?? quantities[1 % quantities.length],
+      y: byName(initial?.y) ?? quantities[2 % quantities.length],
+      order: playOrder(result, mode0, Math.round(segment0 * rate0), Math.round(GAP_SECONDS * rate0)),
+    }
+  })
+  const [dims, setDims] = useState(start.dims)
+  const [muted, setMuted] = useState<boolean[]>(start.muted)
+  const [rate, setRate] = useState(start.rate)
+  const [overlap, setOverlap] = useState(initial?.overlap ?? 10)
+  const [snap, setSnap] = useState(initial?.snap ?? false)
+  const [loudness, setLoudness] = useState<Loudness>(initial?.loudness ?? '60')
+  const [mode, setMode] = useState<ChainMode>(start.mode)
+  const [segment, setSegment] = useState(start.segment)
   const [playing, setPlaying] = useState(false)
-  const [tail, setTail] = useState(200)
-  const [scX, setScX] = useState(() => quantities[1 % quantities.length])
-  const [scY, setScY] = useState(() => quantities[2 % quantities.length])
+  const [tail, setTail] = useState(initial?.trail ?? 200)
+  const [scX, setScX] = useState(start.x)
+  const [scY, setScY] = useState(start.y)
+  const [clip, setClip] = useState(10)
+  const [clipFromHere, setClipFromHere] = useState(false)
+  const [rendering, setRendering] = useState(false)
+  const [exportNote, setExportNote] = useState('')
   // The play order (draw indices and rests) and the index in it now sounding (-1: none).
-  const [order, setOrder] = useState<number[]>(() => playOrder(result, 'sequence', 0, 0))
+  const [order, setOrder] = useState<number[]>(start.order)
   const [idx, setIdx] = useState(-1)
   const [waitingShown, setWaitingShown] = useState(false) // mirrors `waiting` for rendering
 
@@ -105,9 +133,10 @@ export default function ListenPanel({ result }: { result: Draws }) {
     engine.setData({ draws, scales })
   }, [draws, scales, result, order])
 
-  useEffect(() => {
-    engine.setSettings({ rate, overlap, snap, phon: loudness === 'flat' ? null : +loudness, dims, muted })
-  }, [rate, overlap, snap, loudness, dims, muted])
+  const settings: EngineSettings = useMemo(
+    () => ({ rate, overlap, snap, phon: loudness === 'flat' ? null : +loudness, dims, muted }),
+    [rate, overlap, snap, loudness, dims, muted])
+  useEffect(() => { engine.setSettings(settings) }, [settings])
 
   useEffect(() => {
     return () => { engine.onEnded = null; engine.stop() }
@@ -147,6 +176,49 @@ export default function ListenPanel({ result }: { result: Draws }) {
     if (idx < 0) return []
     return order.slice(Math.max(0, idx - Math.max(TRACE_WINDOW, tail) + 1), idx + 1).filter((d) => d !== REST)
   }, [order, idx, tail])
+
+  // Render the current play order (from the start, or from the draw now shown) to a WAV
+  // file with the current settings, and download it.
+  const saveWav = async () => {
+    const from = clipFromHere && idx >= 0 ? idx : 0
+    const seconds = clip > 0 ? clip : MAX_CLIP_SECONDS
+    const entries = order.slice(from, from + Math.round(seconds * rate))
+    if (entries.length === 0) return
+    const first = entries.find((d) => d !== REST) ?? 0
+    const which = typeof mode === 'number' ? `chain${mode + 1}` : mode === 'alternate' ? 'alternating' : 'all'
+    const name = `${run.example}-${which}-draw${(first % result.drawsPerChain) + 1}-${rate}dps.wav`
+    setRendering(true); setExportNote('')
+    try {
+      const blob = await renderWav(entries, { draws, scales }, settings)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = name
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+      setExportNote(`Saved ${name} (${(entries.length / rate).toFixed(1)} s)`)
+    } catch (e) {
+      setExportNote(`Could not render: ${(e as Error).message}`)
+    } finally {
+      setRendering(false)
+    }
+  }
+
+  // Copy a link that reproduces this run and these settings; also show it in the address bar.
+  const copyLink = async () => {
+    const url = buildLink({ example: run.example, chains: result.numChains, draws: result.totalPerChain }, {
+      rate, overlap, snap, loudness, mode, segment, pca: pcaOn, trail: tail,
+      channels: dims.map((q) => names[q]), muted: muted.flatMap((m, k) => (m ? [k] : [])),
+      x: names[scX], y: names[scY],
+    })
+    window.history.replaceState(null, '', url)
+    const edits = run.edited ? ' It loads the example as published, without your edits to the code or data.' : ''
+    try {
+      await navigator.clipboard.writeText(url)
+      setExportNote(`Link copied.${edits}`)
+    } catch {
+      setExportNote(`Link is in the address bar.${edits}`)
+    }
+  }
 
   const setChannel = (k: number, q: number) => setDims((d) => d.map((x, i) => (i === k ? q : x)))
   const toggle = (k: number) => setMuted((m) => m.map((x, i) => (i === k ? !x : x)))
@@ -191,7 +263,17 @@ export default function ListenPanel({ result }: { result: Draws }) {
             options={SEGMENTS.map((s) => ({ value: s, label: `${s} s` }))} onChange={(s) => choosePlayback(mode, s)} />
         )}
         <span className="readout">{readout}</span>
+        <div className="export">
+          <Choice label="Clip" value={clip} title="Length of the WAV file."
+            options={CLIPS.map((c) => ({ value: c, label: c ? `${c} s` : 'to the end' }))} onChange={setClip} />
+          <Choice value={clipFromHere} title="Where the WAV file starts in the play order."
+            options={[{ value: false, label: 'from the start' }, { value: true, label: 'from the current draw' }]} onChange={setClipFromHere} />
+          <button className="small" onClick={() => void saveWav()} disabled={rendering}>{rendering ? 'Rendering…' : 'Save WAV'}</button>
+          <button className="small" onClick={() => void copyLink()}
+            title="A link that opens this example, samples it, and sets these listen settings.">Copy link</button>
+        </div>
       </div>
+      {exportNote && <p className="hint export-note">{exportNote}</p>}
 
       <div className="settings">
         <Choice label="Rate" value={rate} options={RATES.map((r) => ({ value: r, label: `${fmtInt(r)} draws/s` }))} onChange={setRate} />
